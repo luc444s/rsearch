@@ -7,7 +7,6 @@ use super::{RecursiveCorpus, SearchEngine};
 use std::{
     collections::VecDeque,
     io::Write,
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -34,16 +33,19 @@ pub struct JobResult {
     pub incremental: bool,
 }
 
-fn finish(result: JobResult, sender: &Sender<JobResult>, wake: UnixStream) {
+fn finish(
+    result: JobResult,
+    sender: &Sender<JobResult>,
+    mut wake: Box<dyn Write + Send>,
+) {
     let _ = sender.send(result);
-    let mut wake = wake;
     let _ = wake.write(&[1]);
 }
 
 enum WorkerJob {
     Scan {
         sender: Sender<JobResult>,
-        wake: UnixStream,
+        wake: Box<dyn Write + Send>,
         id: u64,
         root: PathBuf,
         show_hidden: bool,
@@ -52,7 +54,7 @@ enum WorkerJob {
     },
     Filter {
         sender: Sender<JobResult>,
-        wake: UnixStream,
+        wake: Box<dyn Write + Send>,
         id: u64,
         corpus: Arc<RecursiveCorpus>,
         query: String,
@@ -235,9 +237,9 @@ fn worker_main() {
 }
 
 /// Scan the tree below `root`, then score it with `query`.
-pub fn spawn_recursive_scan(
+pub fn spawn_recursive_scan<W: Write + Send + 'static>(
     sender: Sender<JobResult>,
-    wake: UnixStream,
+    wake: W,
     id: u64,
     root: PathBuf,
     show_hidden: bool,
@@ -246,7 +248,7 @@ pub fn spawn_recursive_scan(
 ) -> Result<(), String> {
     enqueue(WorkerJob::Scan {
         sender,
-        wake,
+        wake: Box::new(wake),
         id,
         root,
         show_hidden,
@@ -257,9 +259,9 @@ pub fn spawn_recursive_scan(
 
 /// Filter an existing corpus. `seed` restricts scoring to a previous result
 /// set when the new query extends the old query.
-pub fn spawn_recursive_filter(
+pub fn spawn_recursive_filter<W: Write + Send + 'static>(
     sender: Sender<JobResult>,
-    wake: UnixStream,
+    wake: W,
     id: u64,
     corpus: Arc<RecursiveCorpus>,
     query: String,
@@ -268,7 +270,7 @@ pub fn spawn_recursive_filter(
 ) -> Result<(), String> {
     enqueue(WorkerJob::Filter {
         sender,
-        wake,
+        wake: Box::new(wake),
         id,
         corpus,
         query,

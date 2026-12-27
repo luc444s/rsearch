@@ -6,7 +6,6 @@
 use std::{
     ffi::{OsStr, OsString},
     fs, io,
-    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -115,6 +114,23 @@ pub struct RecursiveCorpus {
     lossy: Vec<(u32, String)>,
 }
 
+fn os_str_from_bytes(bytes: &[u8]) -> &OsStr {
+    // SAFETY: bytes came from OsStr::as_encoded_bytes during the scan.
+    unsafe { OsStr::from_encoded_bytes_unchecked(bytes) }
+}
+
+fn os_string_from_bytes(bytes: Vec<u8>) -> OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        OsString::from_vec(bytes)
+    }
+    #[cfg(not(unix))]
+    {
+        OsString::from(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
 impl RecursiveCorpus {
     /// Iterative depth-first scan. Symlinked directories are not followed,
     /// avoiding cycles; every file and directory below `root` is included.
@@ -144,7 +160,7 @@ impl RecursiveCorpus {
                 processed += 1;
                 let Ok(item) = item else { continue };
                 let name = item.file_name();
-                if !show_hidden && name.as_bytes().first() == Some(&b'.') {
+                if !show_hidden && name.as_encoded_bytes().first() == Some(&b'.') {
                     continue;
                 }
                 let Ok(file_type) = item.file_type() else {
@@ -152,17 +168,17 @@ impl RecursiveCorpus {
                 };
                 children.push((name, file_type.is_dir()));
             }
-            children.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+            children.sort_by(|a, b| a.0.as_encoded_bytes().cmp(b.0.as_encoded_bytes()));
 
             let mut subdirectories = Vec::new();
-            let prefix = dir_relative.as_bytes();
+            let prefix = dir_relative.as_encoded_bytes();
             for (name, is_dir) in children {
                 relative_buf.clear();
                 if !prefix.is_empty() {
                     relative_buf.extend_from_slice(prefix);
                     relative_buf.push(b'/');
                 }
-                relative_buf.extend_from_slice(name.as_bytes());
+                relative_buf.extend_from_slice(name.as_encoded_bytes());
                 let valid_utf8 = std::str::from_utf8(&relative_buf).is_ok();
                 let (offset, len) = arena.push(&relative_buf)?;
                 let mut flags = 0;
@@ -176,7 +192,7 @@ impl RecursiveCorpus {
                 if is_dir {
                     subdirectories.push((
                         dir_path.join(&name),
-                        OsString::from_vec(relative_buf.clone()),
+                        os_string_from_bytes(relative_buf.clone()),
                     ));
                 }
                 entries.push(RecursiveEntry { offset, len, flags });
@@ -230,13 +246,13 @@ impl RecursiveCorpus {
 
     pub fn file_name(&self, index: usize) -> Option<&OsStr> {
         let bytes = self.raw(index)?;
-        Path::new(OsStr::from_bytes(bytes)).file_name()
+        Path::new(os_str_from_bytes(bytes)).file_name()
     }
 
     /// Reconstruct the full path only when an action needs it.
     pub fn path(&self, index: usize) -> Option<PathBuf> {
         let bytes = self.raw(index)?;
-        Some(self.root.join(OsStr::from_bytes(bytes)))
+        Some(self.root.join(os_str_from_bytes(bytes)))
     }
 }
 
