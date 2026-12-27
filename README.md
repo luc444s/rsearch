@@ -32,8 +32,10 @@ búsqueda en su interfaz Wayland.
 
 ```toml
 [dependencies]
-rsearch = { path = "../rsearch" }
+rsearch = { git = "https://github.com/luc444s/rsearch" }
 ```
+
+Para desarrollo local también se puede usar `rsearch = { path = "../rsearch" }`.
 
 ```rust
 use rsearch::{FuzzyMatcher, SearchEngine};
