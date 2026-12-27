@@ -1,0 +1,13 @@
+[package]
+name = "rsearch"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Lightweight native fuzzy recursive search engine"
+publish = false
+
+[dependencies]
+
+[[example]]
+name = "search_bench"
+path = "examples/search_bench.rs"
